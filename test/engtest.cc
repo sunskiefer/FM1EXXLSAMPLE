@@ -1,9 +1,10 @@
-/* TEST ONLY: one engine through what SMPLFM1 does with it, without the screen/surface/sound devices.
+/* TEST ONLY: one engine through what FM1EXXLSAMPLE does with it, without the screen/surface/sound devices.
  * Boots it, runs 1 s, plays keys (pads in KEYS mode) for 1.5 s, presses PLAY (pad 15 in BUTTONS mode) and runs 2 s,
  * turns K1 (KNOB 1) and SELECT, then saves its memory. One line of results:
  *   slug boot=ok|FAIL screen=drawn|blank keys_rms=dB play_rms=dB cpu_us_per_block=N labels=yes|no save=ok|no dead=0|1 */
 #include <math.h>
 #include <time.h>
+#include <stdlib.h>
 #include "fw.h"
 static double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static double blocks(Fw &f, int n, double *cpu) {
@@ -48,6 +49,10 @@ int main(int c, char **v) {
     double play = blocks(f, SEC * 2, &cpu);
     f.button(12, true); blocks(f, 10, &cpu); f.button(12, false);
     f.turn(3, 5); f.turn(0, 1); blocks(f, 20, &cpu);
+    if (getenv("DUMP")) {   /* the screen after PLAY, for picking pictures */
+        f.lcd(lcd); char fn[256]; snprintf(fn, sizeof fn, "%s/%s.raw", getenv("DUMP"), slug);
+        FILE *o = fopen(fn, "wb"); if (o) { fwrite(lcd, 2, FW_LCD_PX, o); fclose(o); }
+    }
     char l[24]; bool lab = false;
     for (int r = 0; r < 7; r++) { f.label(r, l, sizeof l); if (l[0]) lab = true; }
     uint8_t *b; uint32_t n; bool saved = f.flash_copy(&b, &n); if (saved) free(b);

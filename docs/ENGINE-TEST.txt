@@ -1,4 +1,4 @@
-SMPLFM1 0.0.2-test - every engine run under QEMU inside the MPC Sample 1.3.0.12 firmware files (2026-12-06)
+FM1EXXLSAMPLE 0.0.3-test - every engine run under QEMU inside the MPC Sample 1.3.0.12 firmware files (2026-12-06)
 
 Per engine: starts, draws its screen, sound from the pads in KEYS mode (MIDI notes), sound after FM1 PLAY.
 "-" = no sound in this test (some engines need a step programmed first, another channel, or are sequencers).

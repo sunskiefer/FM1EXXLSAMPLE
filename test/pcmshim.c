@@ -1,4 +1,4 @@
-/* TEST ONLY (not shipped): stands in for the MPC Sample's I2S sound card inside the QEMU test, so SMPLFM1's own
+/* TEST ONLY (not shipped): stands in for the MPC Sample's I2S sound card inside the QEMU test, so FM1EXXLSAMPLE's own
  * PCM ioctl code runs unchanged. The "device" is a plain file: HW_PARAMS / SW_PARAMS / PREPARE are accepted (the
  * rate asked is logged), WRITEI_FRAMES appends the S32 stereo frames to the file and waits like a real card would
  * (real-time pacing), counting the periods that came late (the program could not keep up). */

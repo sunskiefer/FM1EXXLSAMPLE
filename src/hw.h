@@ -1,4 +1,4 @@
-/* SMPLFM1 - the MPC Sample's hardware, as the mods for firmware 1.3.0.12 reach it (no Akai library, plain kernel calls):
+/* FM1EXXLSAMPLE - the MPC Sample's hardware, as the mods for firmware 1.3.0.12 reach it (no Akai library, plain kernel calls):
  *
  *  - screen:   /dev/fb0, 320 x 240, one BGRX frame written at offset 0
  *  - controls: the raw MIDI port of the ALSA card "Surface" (/proc/asound/cards), the MPC's control surface
@@ -33,7 +33,7 @@ static FILE *g_log = stderr;
 
 /* card number of the ALSA card whose id is want ("Surface", "I2S"), or -1 */
 static int find_card(const char *want) {
-    FILE *f = fopen(env_or("SMPLFM1_CARDS", "/proc/asound/cards"), "r");
+    FILE *f = fopen(env_or("FM1EXXLSAMPLE_CARDS", "/proc/asound/cards"), "r");
     char line[256]; int card = -1;
     while (f && fgets(line, sizeof line, f)) {
         int n; char id[64];
@@ -52,7 +52,7 @@ struct Screen {
     int fd = -1;
     uint32_t px[SW * SH];   /* 0x00RRGGBB = B, G, R, X in memory */
     bool open_() {
-        const char *p = env_or("SMPLFM1_FB", "/dev/fb0");
+        const char *p = env_or("FM1EXXLSAMPLE_FB", "/dev/fb0");
         fd = ::open(p, O_RDWR | O_CLOEXEC);
         if (fd < 0) { LOG("screen: cannot open %s: %s", p, strerror(errno)); return false; }
         struct fb_var_screeninfo v;
@@ -76,7 +76,7 @@ struct Surface {
         if (card < 0) { LOG("surface: card \"Surface\" not found"); return false; }
         char path[256];
         for (int dev = 0; dev < 8 && fd < 0; dev++) {
-            snprintf(path, sizeof path, "%s/midiC%dD%d", env_or("SMPLFM1_SND", "/dev/snd"), card, dev);
+            snprintf(path, sizeof path, "%s/midiC%dD%d", env_or("FM1EXXLSAMPLE_SND", "/dev/snd"), card, dev);
             fd = ::open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
         }
         if (fd < 0) { LOG("surface: cannot open the MIDI port of card %d: %s", card, strerror(errno)); return false; }
@@ -187,7 +187,7 @@ struct Audio {
         int card = find_card("I2S");
         if (card < 0) { LOG("audio: card \"I2S\" not found"); return false; }
         char path[256];
-        snprintf(path, sizeof path, "%s/pcmC%dD0p", env_or("SMPLFM1_SND", "/dev/snd"), card);
+        snprintf(path, sizeof path, "%s/pcmC%dD0p", env_or("FM1EXXLSAMPLE_SND", "/dev/snd"), card);
         return try_rate(path, 44100) || try_rate(path, 48000);
     }
     /* frames x 2 x int32; blocks until the card took them */

@@ -1,8 +1,8 @@
-/* SMPLFM1 - the FM1 engines of FM1EXXL as a firmware for the Akai MPC Sample (stock firmware 1.3.0.12, card autorun).
+/* FM1EXXLSAMPLE - the FM1 engines of FM1EXXL as a firmware for the Akai MPC Sample (stock firmware 1.3.0.12, card autorun).
  * One engine at a time, picked at start-up. GPL-3.0 (see LICENSE): the engine driver fw.h is FM1EXXL's, after EFM Rack
  * (slimtome-svg/efm-rack, GPL-3.0-or-later); every engine keeps its own licence.
  *
- *   smplfm1 <SMPLFM1 folder>      (engines in <folder>/engines/ as .fm1x files, saves in <folder>/saves/)
+ *   fm1exxlsample <FM1EXXLSAMPLE folder>      (engines in <folder>/engines/ as .fm1x files, saves in <folder>/saves/)
  *
  * Controls (approved layout, see layout.txt):
  *   PICKER: encoder = scroll, PLAY = load.
@@ -21,7 +21,7 @@
 #include "fw.h"
 #include "font5x7.h"
 
-#define VERSION "0.0.2-test"
+#define VERSION "0.0.3-test"
 
 /* ---------------------------------------------------------------------------------------------- layout */
 static const int PADNOTE[16] = {37, 36, 42, 82, 40, 38, 46, 44, 48, 47, 45, 43, 49, 55, 51, 53};   /* pad 1 (bottom left) .. 16 */
@@ -121,6 +121,44 @@ static std::vector<Engine> list_engines() {
     return v;
 }
 
+
+/* ---------------------------------------------------------------------------------------------- knob names */
+/* a knob name on two lines of 6 letters: words too long are shortened (SUSTAIN -> SUS, REVERB -> VERB ...), then the words
+ * go on the lines whole; nothing is cut in the middle of a word */
+static std::string short_word(const std::string &w) {
+    static const char *const AB[][2] = {
+        {"SUSTAIN", "SUS"}, {"RELEASE", "REL"}, {"ATTACK", "ATK"}, {"DECAY", "DEC"}, {"REVERB", "VERB"},
+        {"RESONANCE", "RES"}, {"FEEDBACK", "FDBACK"}, {"VIBRATO", "VIB"}, {"DISTORTION", "DIST"}, {"VOLUME", "VOL"},
+        {"OCTAVE", "OCT"}, {"TRANSPOSE", "TRANSP"}, {"PORTAMENTO", "PORTA"}, {"AMOUNT", "AMT"}, {"FREQUENCY", "FREQ"},
+        {"ENVELOPE", "ENV"}, {"PATTERN", "PATT"}, {"BALANCE", "BAL"}, {"MODULATION", "MOD"}, {"DENSITY", "DENS"},
+        {"POSITION", "POS"}, {"MATERIAL", "MATER"}, {"HARDNESS", "HARD"}, {"SHUFFLE", "SHUF"}, {"CUTOFF", "CUTOFF"}, {"FILTER", "FILTER"}, {"CHORUS", "CHORUS"},
+        {"PRESET", "PRESET"}, {"SELECT", "SELECT"}, {"TREMOLO", "TREM"}, {"OVERDRIVE", "DRIVE"}, {"PHASER", "PHASER"},
+        {"FLANGER", "FLANGE"}, {"SPACING", "SPACE"}, {"VELOCITY", "VEL"}, {"PROBABILITY", "PROB"}, {"VARIATION", "VAR"},
+        {"HARMONICS", "HARM"}, {"SPREAD", "SPREAD"}, {"CHORD", "CHORD"}, {"PITCH", "PITCH"}, {"TEMPO", "TEMPO"}};
+    for (auto &p : AB) if (w == p[0]) return p[1];
+    if (w.size() <= 6) return w;
+    std::string r = w;   /* not in the list: drop vowels from the end (the first letter stays), then keep 6 */
+    for (size_t i = r.size(); i-- > 1 && r.size() > 6;)
+        if (strchr("AEIOU", r[i])) r.erase(i, 1);
+    return r.substr(0, 6);
+}
+static void fit_name(const std::string &n, std::string &a, std::string &b) {
+    std::vector<std::string> w;
+    size_t p = 0;
+    while (p < n.size()) {
+        size_t q = n.find(' ', p); if (q == std::string::npos) q = n.size();
+        if (q > p) w.push_back(short_word(n.substr(p, q - p)));
+        p = q + 1;
+    }
+    a.clear(); b.clear();
+    for (auto &x : w) {
+        if (a.empty()) a = x;
+        else if (b.empty() && a.size() + 1 + x.size() <= 6) a += " " + x;
+        else if (b.empty()) b = x;
+        else if (b.size() + 1 + x.size() <= 6) b += " " + x;
+    }
+}
+
 /* ---------------------------------------------------------------------------------------------- state */
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int) { g_stop = 1; }
@@ -153,6 +191,7 @@ static int picker(const std::vector<Engine> &E) {
                 int d = d2 < 64 ? d2 : (int)d2 - 128;
                 sel = std::max(0, std::min((int)E.size() - 1, sel + d));
             } else if (st == 0x90 && d1 == N_PLAY && d2 > 0 && !E.empty()) go = true;
+            else if ((st == 0x90 || st == 0x80) && d1 == N_SHIFT) g_shift = st == 0x90 && d2 > 0;   /* SHIFT let go here after SHIFT + pad 16 */
             else if ((st & 0xF0) == 0xB0 && d1 == CC_FADER) g_master = d2 / 127.0f;
         });
         if (sel < top) top = sel;
@@ -160,9 +199,8 @@ static int picker(const std::vector<Engine> &E) {
         if (drawn != sel) {
             drawn = sel;
             fill(S, 0, 0, SW, SH, C_BG);
-            text(S, 4, 4, "SMPLFM1", SC, C_ACC);
-            char n[32]; snprintf(n, sizeof n, "%d/%d", E.empty() ? 0 : sel + 1, (int)E.size());
-            text(S, SW - 4 - (int)strlen(n) * 6 * 2, 8, n, 2, C_DIM);
+            text(S, text(S, text(S, 2, 4, "FM1E", SC, C_TXT), 4, "XXL", SC, C_ACC), 4, "SAMPLE", SC, C_TXT);   /* as on the posters */
+
             if (E.empty()) text(S, 4, TOP + 10, "NO ENGINES", SC, C_TXT);
             for (int r = 0; r < ROWS && top + r < (int)E.size(); r++) {
                 int i = top + r, y = TOP + r * ROW;
@@ -173,8 +211,11 @@ static int picker(const std::vector<Engine> &E) {
                 fill(S, 0, 200, SW, 2, C_SEL);
                 std::string full = E[sel].name.size() > 17 ? E[sel].name : E[sel].info;
                 text(S, 4, 206, full, 2, C_ACC, 26);
-                if (E[sel].name.size() > 17) text(S, 4, 224, E[sel].info, 2, C_DIM, 26);
-                else text(S, 4, 224, "", 2, C_DIM);
+                if (E[sel].name.size() > 17) text(S, 4, 224, E[sel].info, 2, C_DIM, 18);
+            }
+            {   /* where you are in the list, bottom right */
+                char n[32]; snprintf(n, sizeof n, "%d/%d", E.empty() ? 0 : sel + 1, (int)E.size());
+                text(S, SW - 2 - (int)strlen(n) * 6 * 2, 224, n, 2, C_DIM);
             }
             S.show();
         }
@@ -365,13 +406,9 @@ static void run_engine(const Engine &E) {
                     const int y = 34 + k * 56;
                     char kn[4]; snprintf(kn, sizeof kn, "K%d", k + 1);
                     text(S, X + 6, y, kn, 2, C_DIM);
-                    /* the engine's own name for the knob, on up to two lines of 6 (split at a space when there is one) */
-                    std::string n = lab[BANK_ROLE[bank][k]], a = n, b;
-                    if (n.size() > 6) {
-                        size_t sp = n.rfind(' ', 6);
-                        if (sp != std::string::npos && sp > 0) { a = n.substr(0, sp); b = n.substr(sp + 1); }
-                        else { a = n.substr(0, 6); b = n.substr(6); }
-                    }
+                    /* the engine's own name for the knob, on up to two lines of 6: long words shortened, never cut */
+                    std::string a, b;
+                    fit_name(lab[BANK_ROLE[bank][k]], a, b);
                     text(S, X + 6, y + 18, a, 2, C_TXT, 6);
                     text(S, X + 6, y + 34, b, 2, C_TXT, 6);
                 }
@@ -406,11 +443,11 @@ static void run_engine(const Engine &E) {
 
 /* ---------------------------------------------------------------------------------------------- main */
 int main(int argc, char **argv) {
-    g_dir = argc > 1 ? argv[1] : env_or("SMPLFM1_DIR", ".");
-    FILE *lf = fopen(env_or("SMPLFM1_LOG", (g_dir + "/smplfm1.log").c_str()), "w");
+    g_dir = argc > 1 ? argv[1] : env_or("FM1EXXLSAMPLE_DIR", ".");
+    FILE *lf = fopen(env_or("FM1EXXLSAMPLE_LOG", (g_dir + "/fm1exxlsample.log").c_str()), "w");
     if (lf) g_log = lf;
     signal(SIGINT, on_sig); signal(SIGTERM, on_sig); signal(SIGPIPE, SIG_IGN);
-    LOG("SMPLFM1 %s, folder %s", VERSION, g_dir.c_str());
+    LOG("FM1EXXLSAMPLE %s, folder %s", VERSION, g_dir.c_str());
     S.open_(); SF.open_(); AU.open_();
     std::vector<Engine> E = list_engines();
     LOG("%d engines", (int)E.size());

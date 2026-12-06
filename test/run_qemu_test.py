@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""SMPLFM1 test under QEMU (aarch64 user mode) inside the MPC Sample 1.3.0 firmware's own root file system.
+"""FM1EXXLSAMPLE test under QEMU (aarch64 user mode) inside the MPC Sample 1.3.0 firmware's own root file system.
 
-The card's autorun/autorun.sh is started as the firmware's script runner would; it starts smplfm1.sh, which runs
-SMPLFM1 from RAM. The MPC Sample hardware is stood in for by files (this workspace has no display or sound device):
-  screen  -> a 320x240 BGRX frame file (SMPLFM1_FB)          -> PNG screenshots
+The card's autorun/autorun.sh is started as the firmware's script runner would; it starts fm1exxlsample.sh, which runs
+FM1EXXLSAMPLE from RAM. The MPC Sample hardware is stood in for by files (this workspace has no display or sound device):
+  screen  -> a 320x240 BGRX frame file (FM1EXXLSAMPLE_FB)          -> PNG screenshots
   surface -> a pseudo-terminal (card 8 "Surface")            <- scripted pads, buttons, knobs, encoder, fader
   sound   -> test/pcmshim.so on card 0 "I2S" (real-time pacing) -> WAV
 Usage: sudo python3 run_qemu_test.py ROOTFS CARD_DIR OUT_DIR"""
@@ -37,13 +37,13 @@ for m in ("proc", "dev", "run"):
     sh(f"mountpoint -q '{ROOTFS}/{m}' && umount -R -l '{ROOTFS}/{m}'")
 sh(f"mount -t proc proc '{ROOTFS}/proc'; mount --rbind /dev '{ROOTFS}/dev'; mount --make-rslave '{ROOTFS}/dev'; mount -t tmpfs tmpfs '{ROOTFS}/run'")
 
-env = ("SMPLFM1_CARDS=/tmp/smpltest/cards SMPLFM1_SND=/tmp/smpltest/snd SMPLFM1_FB=/tmp/smpltest/fb0 "
+env = ("FM1EXXLSAMPLE_CARDS=/tmp/smpltest/cards FM1EXXLSAMPLE_SND=/tmp/smpltest/snd FM1EXXLSAMPLE_FB=/tmp/smpltest/fb0 "
        "LD_PRELOAD=/tmp/smpltest/pcmshim.so PCMSHIM_LOG=/tmp/smpltest/pcmshim.log")
 proc = subprocess.Popen(["chroot", ROOTFS, "/bin/sh", "-c",
                          f"env {env} /bin/sh /media/az01-internal-sd/autorun/autorun.sh; echo autorun.sh exit $?; sleep 600"],
                         stdout=open(f"{OUT}/chroot.out", "w"), stderr=subprocess.STDOUT)
 
-# ---------------------------------------------------------------- what SMPLFM1 sends back (lights)
+# ---------------------------------------------------------------- what FM1EXXLSAMPLE sends back (lights)
 lights = {}
 sent_log = open(f"{OUT}/surface-out.log", "w")
 def reader():
@@ -65,7 +65,7 @@ def pad(i, hold=0.2): midi(0x99, PADNOTE[i - 1], 110); time.sleep(hold); midi(0x
 def shift_pad(i): midi(0x90, 49, 127); pad(i); midi(0x80, 49, 0)
 def cc(n, v): midi(0xB0, n, v)
 
-LOGF = os.path.join(SD, "SMPLFM1/smplfm1.log")
+LOGF = os.path.join(SD, "FM1EXXLSAMPLE/fm1exxlsample.log")
 def log():
     try: return open(LOGF).read()
     except OSError: return ""
@@ -90,8 +90,8 @@ def step(name, ok, detail=""):
 
 # ---------------------------------------------------------------- the test
 t0 = time.time()
-step("autorun.sh starts SMPLFM1 (setsid path, no systemd here)", wait_log(r"engines", 60), "")
-step("finds the engines in SMPLFM1/engines", (os.environ.get("NENG", "3") + " engines") in log())
+step("autorun.sh starts FM1EXXLSAMPLE (setsid path, no systemd here)", wait_log(r"engines", 60), "")
+step("finds the engines in FM1EXXLSAMPLE/engines", (os.environ.get("NENG", "3") + " engines") in log())
 shot("01_picker", "PICKER at start-up")
 cc(100, 1); shot("02_picker_encoder_right", "encoder one step right")
 cc(100, 127); shot("03_picker_encoder_left", "encoder one step left: back on DUB")
@@ -128,20 +128,20 @@ time.sleep(1)
 
 # ---------------------------------------------------------------- results
 proc.terminate()
-sh("pkill -f /run/smplfm1/smplfm1; sleep 1")
+sh("pkill -f /run/fm1exxlsample/fm1exxlsample; sleep 1")
 for m in ("run", "dev", "proc"): sh(f"umount -R -l '{ROOTFS}/{m}'")
 step("program log written", bool(log()))
-open(f"{OUT}/smplfm1.log", "w").write(log())
-try: open(f"{OUT}/smplfm1-boot.log", "w").write(open(os.path.join(SD, "SMPLFM1/smplfm1-boot.log")).read())
+open(f"{OUT}/fm1exxlsample.log", "w").write(log())
+try: open(f"{OUT}/fm1exxlsample-boot.log", "w").write(open(os.path.join(SD, "FM1EXXLSAMPLE/fm1exxlsample-boot.log")).read())
 except OSError: pass
 try: open(f"{OUT}/pcmshim.log", "w").write(open(f"{T}/pcmshim.log").read())
 except OSError: pass
-step("save file written to the card", os.path.exists(os.path.join(SD, "SMPLFM1/saves/" + SLUG + ".flash")))
-step("last engine remembered (last.txt)", open(os.path.join(SD, "SMPLFM1/last.txt")).read().strip() == SLUG
-     if os.path.exists(os.path.join(SD, "SMPLFM1/last.txt")) else False)
+step("save file written to the card", os.path.exists(os.path.join(SD, "FM1EXXLSAMPLE/saves/" + SLUG + ".flash")))
+step("last engine remembered (last.txt)", open(os.path.join(SD, "FM1EXXLSAMPLE/last.txt")).read().strip() == SLUG
+     if os.path.exists(os.path.join(SD, "FM1EXXLSAMPLE/last.txt")) else False)
 
 a = np.frombuffer(open(pcm, "rb").read(), np.int32).reshape(-1, 2)
-w = wave.open(f"{OUT}/smplfm1-test-audio.wav", "wb"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
+w = wave.open(f"{OUT}/fm1exxlsample-test-audio.wav", "wb"); w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
 w.writeframes((a >> 16).astype(np.int16).tobytes()); w.close()
 def rms(lo, hi):
     s = a[lo // 8: hi // 8].astype(np.float64) / 2**31
