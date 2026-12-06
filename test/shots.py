@@ -84,7 +84,10 @@ def load(slug):
     loaded += 1; wait_log(loaded); time.sleep(3)
 def back(): shift_pad(16); time.sleep(2)
 
-goto("zen1-1.2"); shot("list", 1.5)
+# the loader: COVERS (RHINOTIGER, starred), then two more stars and the LIST
+goto("rhinotiger-1.1"); shift_pad(1); shot("loader_covers", 1.5)
+goto("k-wasub-1.1.03"); shift_pad(1); goto("kawa-0.9"); shift_pad(1)
+shift_pad(3); shot("loader_list", 1.5); shift_pad(3); time.sleep(0.5)
 # each picture its own engine
 load("smileyface-1.1.5"); pad(15); time.sleep(3); shot("engine_smileyface"); back()
 load("castletunia-1.4.1"); shift_pad(14); shot("bank2_castletunia"); back()

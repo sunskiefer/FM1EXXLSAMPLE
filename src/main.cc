@@ -21,7 +21,7 @@
 #include "fw.h"
 #include "font5x7.h"
 
-#define VERSION "0.0.3-test"
+#define VERSION "0.0.4-test"
 
 /* ---------------------------------------------------------------------------------------------- layout */
 static const int PADNOTE[16] = {37, 36, 42, 82, 40, 38, 46, 44, 48, 47, 45, 43, 49, 55, 51, 53};   /* pad 1 (bottom left) .. 16 */
@@ -173,49 +173,157 @@ static float g_master = 1.0f;
 struct Pending { bool key; int idx; double at; };
 
 /* ---------------------------------------------------------------------------------------------- PICKER */
-static int picker(const std::vector<Engine> &E) {
-    int sel = 0;
-    std::vector<uint8_t> last;
-    if (read_file(g_dir + "/last.txt", last)) {
-        std::string l(last.begin(), last.end()); while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
-        for (size_t i = 0; i < E.size(); i++) if (E[i].slug == l) sel = (int)i;
+/* the loader: COVERS (each firmware's own start-up screen, Cover Flow) or LIST, favourites, both kept on the card */
+static const int COV = 140;   /* covers/<slug>.cov: 140 x 140 RGB, made from the pack's covers by tools/pack_card.py */
+static const char *const STAR[9] = {"....#....", "....#....", "...###...", "#########", ".#######.", "..#####..", "..##.##..",
+                                    ".##...##.", ".#.....#."};
+static const uint32_t C_GOLD = 0xFFC83C;
+static void star(Screen &s, int x, int y, int sc, uint32_t c) {
+    for (int r = 0; r < 9; r++)
+        for (int k = 0; k < 9; k++)
+            if (STAR[r][k] == '#') fill(s, x + k * sc, y + r * sc, sc, sc, c);
+}
+struct Cover { std::string slug; std::vector<uint8_t> px; bool ok = false; };
+static void cover_load(Cover &c, const std::string &slug) {
+    if (c.slug == slug) return;
+    c.slug = slug;
+    c.ok = read_file(g_dir + "/covers/" + slug + ".cov", c.px) && c.px.size() == (size_t)COV * COV * 3;
+}
+/* a cover at (x, y), size n x n (scaled from 140), its brightness 0..256; no cover: the name on a plain card */
+static void cover_draw(Screen &s, const Cover &c, const Engine &e, int x, int y, int n, int bright) {
+    if (!c.ok) {
+        fill(s, x, y, n, n, 0x24243A);
+        const int sc = n >= 120 ? 2 : 1;
+        std::string nm = e.name;
+        for (int line = 0; line < 4 && !nm.empty(); line++) {
+            const int per = (n - 8) / (6 * sc);
+            text(s, x + 4, y + 8 + line * 10 * sc, nm.substr(0, per), sc, C_TXT);
+            nm = nm.size() > (size_t)per ? nm.substr(per) : "";
+        }
+        return;
     }
+    for (int j = 0; j < n; j++) {
+        const int sy = j * COV / n, yy = y + j;
+        if (yy < 0 || yy >= SH) continue;
+        for (int i = 0; i < n; i++) {
+            const int xx = x + i;
+            if (xx < 0 || xx >= SW) continue;
+            const uint8_t *p = &c.px[(sy * COV + i * COV / n) * 3];
+            s.px[yy * SW + xx] = rgb(p[0] * bright >> 8, p[1] * bright >> 8, p[2] * bright >> 8);
+        }
+    }
+}
+static int picker(const std::vector<Engine> &E) {
+    /* what is kept on the card: the last engine (last.txt), the view and favourites-only (loader.txt), the stars (favourites.txt) */
+    std::string last_slug;
+    std::vector<uint8_t> b;
+    if (read_file(g_dir + "/last.txt", b)) { last_slug.assign(b.begin(), b.end()); while (!last_slug.empty() && isspace((unsigned char)last_slug.back())) last_slug.pop_back(); }
+    bool covers = true, favonly = false;
+    if (read_file(g_dir + "/loader.txt", b)) { std::string t(b.begin(), b.end()); covers = t.find("view=list") == std::string::npos; favonly = t.find("fav=1") != std::string::npos; }
+    std::vector<bool> fav(E.size(), false);
+    if (read_file(g_dir + "/favourites.txt", b)) {
+        std::string t(b.begin(), b.end()); size_t p = 0;
+        while (p < t.size()) { size_t q = t.find('\n', p); if (q == std::string::npos) q = t.size(); std::string l = t.substr(p, q - p); while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
+            for (size_t i = 0; i < E.size(); i++) if (E[i].slug == l) fav[i] = true; p = q + 1; }
+    }
+    auto save_state = [&]() {
+        std::string t = std::string("view=") + (covers ? "covers" : "list") + "\nfav=" + (favonly ? "1" : "0") + "\n";
+        write_file(g_dir + "/loader.txt", t.data(), t.size());
+        std::string f; for (size_t i = 0; i < E.size(); i++) if (fav[i]) f += E[i].slug + "\n";
+        write_file(g_dir + "/favourites.txt", f.data(), f.size());
+    };
+    /* the engines shown: all, or the starred ones; cur = the engine (index in E) under the cursor */
+    std::vector<int> shown;
+    int cur = 0;
+    for (size_t i = 0; i < E.size(); i++) if (E[i].slug == last_slug) cur = (int)i;
+    auto rebuild = [&]() {
+        shown.clear();
+        for (size_t i = 0; i < E.size(); i++) if (!favonly || fav[i]) shown.push_back((int)i);
+    };
+    rebuild();
+    auto pos = [&]() { for (size_t k = 0; k < shown.size(); k++) if (shown[k] == cur) return (int)k; return 0; };
+    int sel = pos();
+    if (!shown.empty()) cur = shown[sel];
+
     for (int p = 0; p < 16; p++) SF.pad_rgb(p, 0, 0, 0);
     SF.button_light(N_PLAY, 2);
-    const int SC = 3, ROW = 28, TOP = 30, ROWS = 6;   /* 6 rows of 21 px letters, the selected one's version and author below */
-    int top = 0, drawn = -1; bool go = false;
+    const int SC = 3, ROW = 28, TOP = 30, ROWS = 6;   /* LIST: 6 rows of 21 px letters, the selected one's version and author below */
+    int top = 0; bool dirty = true, go = false, lit_shift = false;
+    Cover cv[5];
     std::vector<int32_t> silence(AU.period * 2, 0);
     while (!g_stop && !go) {
         SF.poll_in([&](uint8_t st, uint8_t d1, uint8_t d2) {
-            if ((st & 0xF0) == 0xB0 && d1 == CC_ENC && !E.empty()) {
+            const uint8_t hi = st & 0xF0;
+            if (hi == 0xB0 && d1 == CC_ENC && !shown.empty()) {
                 int d = d2 < 64 ? d2 : (int)d2 - 128;
-                sel = std::max(0, std::min((int)E.size() - 1, sel + d));
-            } else if (st == 0x90 && d1 == N_PLAY && d2 > 0 && !E.empty()) go = true;
-            else if ((st == 0x90 || st == 0x80) && d1 == N_SHIFT) g_shift = st == 0x90 && d2 > 0;   /* SHIFT let go here after SHIFT + pad 16 */
-            else if ((st & 0xF0) == 0xB0 && d1 == CC_FADER) g_master = d2 / 127.0f;
+                sel = std::max(0, std::min((int)shown.size() - 1, sel + d));
+                cur = shown[sel]; dirty = true;
+            } else if (st == 0x90 && d1 == N_PLAY && d2 > 0 && !shown.empty()) go = true;
+            else if ((st == 0x90 || st == 0x80) && d1 == N_SHIFT) g_shift = st == 0x90 && d2 > 0;   /* also SHIFT let go here after SHIFT + pad 16 */
+            else if (hi == 0xB0 && d1 == CC_FADER) g_master = d2 / 127.0f;
+            else if (st == 0x99 && d2 > 0 && g_shift) {   /* SHIFT + pad 1 / 2 / 3 */
+                int p = -1; for (int i = 0; i < 16; i++) if (PADNOTE[i] == d1) p = i;
+                if (p == 0 && !E.empty()) {
+                    fav[cur] = !fav[cur];
+                    if (favonly) { rebuild(); if (shown.empty()) sel = 0; else { sel = std::min(sel, (int)shown.size() - 1); cur = shown[sel]; } }
+                } else if (p == 1) {
+                    favonly = !favonly; rebuild();
+                    if (!shown.empty()) { sel = pos(); if (shown[sel] != cur) cur = shown[sel]; }
+                } else if (p == 2) covers = !covers;
+                else return;
+                save_state(); dirty = true;
+            }
         });
-        if (sel < top) top = sel;
-        if (sel >= top + ROWS) top = sel - ROWS + 1;
-        if (drawn != sel) {
-            drawn = sel;
+        if (g_shift != lit_shift) {   /* SHIFT held: pads 1-3 show what they do */
+            lit_shift = g_shift;
+            SF.pad_rgb(0, g_shift ? 127 : 0, g_shift ? 100 : 0, g_shift ? 20 : 0);
+            SF.pad_rgb(1, g_shift ? 110 : 0, g_shift ? 60 : 0, 0);
+            SF.pad_rgb(2, g_shift ? 90 : 0, g_shift ? 60 : 0, g_shift ? 127 : 0);
+        }
+        if (dirty) {
+            dirty = false;
             fill(S, 0, 0, SW, SH, C_BG);
-            text(S, text(S, text(S, 2, 4, "FM1E", SC, C_TXT), 4, "XXL", SC, C_ACC), 4, "SAMPLE", SC, C_TXT);   /* as on the posters */
-
-            if (E.empty()) text(S, 4, TOP + 10, "NO ENGINES", SC, C_TXT);
-            for (int r = 0; r < ROWS && top + r < (int)E.size(); r++) {
-                int i = top + r, y = TOP + r * ROW;
-                if (i == sel) fill(S, 0, y - 3, SW, ROW, C_SEL);
-                text(S, 4, y, E[i].name, SC, i == sel ? C_TXT : C_DIM, 17);
-            }
-            if (!E.empty()) {   /* the selected engine: full name if cut above, version and author */
+            char n[32]; snprintf(n, sizeof n, "%d/%d", shown.empty() ? 0 : sel + 1, (int)shown.size());
+            if (shown.empty()) {
+                text(S, 4, 4, covers ? "COVERS" : "LIST", 2, C_ACC);
+                star(S, 4, 60, 3, C_GOLD);
+                text(S, 40, 64, favonly ? "NO FAVOURITES" : "NO ENGINES", 2, C_TXT);
+                if (favonly) { text(S, 40, 90, "SHIFT + PAD 2:", 2, C_DIM); text(S, 40, 110, "ALL ENGINES", 2, C_DIM); }
+            } else if (covers) {
+                int x = text(S, 4, 4, "COVERS", 2, C_ACC);
+                if (favonly) { star(S, x + 8, 3, 2, C_GOLD); text(S, x + 30, 4, "FAV", 2, C_GOLD); }
+                text(S, SW - 2 - (int)strlen(n) * 12, 4, n, 2, C_DIM);
+                /* neighbours (dimmed, smaller), then the selected one in the middle */
+                static const int OFF[4] = {-2, 2, -1, 1}, SIZE[4] = {60, 60, 84, 84}, X[4] = {-18, 278, 22, 214};
+                for (int k = 0; k < 4; k++) {
+                    const int q = sel + OFF[k];
+                    if (q < 0 || q >= (int)shown.size()) continue;
+                    cover_load(cv[k + 1], E[shown[q]].slug);
+                    cover_draw(S, cv[k + 1], E[shown[q]], X[k], 26 + (COV - SIZE[k]) / 2, SIZE[k], 115);
+                }
+                cover_load(cv[0], E[cur].slug);
+                fill(S, 88, 24, COV + 4, COV + 4, C_ACC);
+                cover_draw(S, cv[0], E[cur], 90, 26, COV, 256);
+                if (fav[cur]) star(S, 90 + COV - 24, 32, 2, C_GOLD);
+                const std::string &nm = E[cur].name;
+                text(S, (SW - (int)std::min<size_t>(nm.size(), 17) * 18 + 3) / 2, 176, nm, 3, C_TXT, 17);
+                const std::string &in = E[cur].info;
+                text(S, (SW - (int)std::min<size_t>(in.size(), 26) * 12 + 2) / 2, 206, in, 2, C_DIM, 26);
+            } else {
+                text(S, text(S, text(S, 2, 4, "FM1E", SC, C_TXT), 4, "XXL", SC, C_ACC), 4, "SAMPLE", SC, C_TXT);   /* as on the posters */
+                if (sel < top) top = sel;
+                if (sel >= top + ROWS) top = sel - ROWS + 1;
+                for (int r = 0; r < ROWS && top + r < (int)shown.size(); r++) {
+                    const int i = shown[top + r], y = TOP + r * ROW;
+                    if (top + r == sel) fill(S, 0, y - 3, SW, ROW, C_SEL);
+                    text(S, 4, y, E[i].name, SC, top + r == sel ? C_TXT : C_DIM, 16);
+                    if (fav[i]) star(S, SW - 22, y + 2, 2, C_GOLD);
+                }
                 fill(S, 0, 200, SW, 2, C_SEL);
-                std::string full = E[sel].name.size() > 17 ? E[sel].name : E[sel].info;
+                std::string full = E[cur].name.size() > 16 ? E[cur].name : E[cur].info;
                 text(S, 4, 206, full, 2, C_ACC, 26);
-                if (E[sel].name.size() > 17) text(S, 4, 224, E[sel].info, 2, C_DIM, 18);
-            }
-            {   /* where you are in the list, bottom right */
-                char n[32]; snprintf(n, sizeof n, "%d/%d", E.empty() ? 0 : sel + 1, (int)E.size());
-                text(S, SW - 2 - (int)strlen(n) * 6 * 2, 224, n, 2, C_DIM);
+                if (E[cur].name.size() > 16) text(S, 4, 224, E[cur].info, 2, C_DIM, 18);
+                text(S, SW - 2 - (int)strlen(n) * 12, 224, n, 2, C_DIM);
             }
             S.show();
         }
@@ -223,8 +331,9 @@ static int picker(const std::vector<Engine> &E) {
         if (AU.fd < 0) usleep(10000);
     }
     SF.button_light(N_PLAY, 0);
-    if (go) { std::string s = E[sel].slug + "\n"; write_file(g_dir + "/last.txt", s.data(), s.size()); }
-    return go ? sel : -1;
+    for (int p = 0; p < 3; p++) SF.pad_rgb(p, 0, 0, 0);
+    if (go) { std::string t = E[cur].slug + "\n"; write_file(g_dir + "/last.txt", t.data(), t.size()); }
+    return go ? cur : -1;
 }
 
 /* ---------------------------------------------------------------------------------------------- ENGINE */

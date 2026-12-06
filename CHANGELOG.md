@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.4-test (2026-12-06), not yet run on a real MPC Sample
+
+- **Cover Flow loader**: COVERS (each firmware's own start-up screen, the selected one big, its neighbours at the sides,
+  name, version and author below; 183 of 190 have a cover) and LIST, switched with SHIFT + pad 3.
+- **Favourites**: SHIFT + pad 1 stars a firmware, SHIFT + pad 2 shows only the starred ones. The view, the stars and the last
+  firmware are kept on the card.
+- **Start-up prompt**: the MPC asks "Start FM1EXXLSAMPLE?" at boot; Cancel keeps the stock MPC (skip it without taking the
+  card out).
+- **Stock app check**: FM1EXXLSAMPLE starts only when the MPC's own app is the 1.3.0.12 one (its md5); on any other the
+  stock MPC stays.
+- `docs/USER_GUIDE.md`: getting it onto the card, SampleBoot, the loader, playing, uninstall.
+
 ## 0.0.3-test (2026-12-06), not yet run on a real MPC Sample
 
 - Renamed FM1EXXLSAMPLE everywhere: the list's title, the card folder `FM1EXXLSAMPLE/`, the program and the zip.
